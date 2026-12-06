@@ -1,0 +1,44 @@
+{
+  "geode": "6.1.0",
+  "gd": { "win": "2.2091" },
+  "version": "v1.0.0",
+  "id": "ai.spamcontrol",
+  "name": "Spam Control",
+  "developer": "OkPopoff",
+  "description": "Configurable straight and alternating input spam for Geometry Dash.",
+  "settings": {
+    "cps": {
+      "type": "int",
+      "name": "Clicks per second",
+      "description": "Requested input cadence; actual registered inputs depend on frame timing.",
+      "default": 16,
+      "min": 16,
+      "max": 100
+    },
+    "controlled-spam": {
+      "type": "bool",
+      "name": "Controlled Spam",
+      "description": "Alternate between mouse and Spacebar on successive clicks.",
+      "default": false
+    },
+    "straight-keyboard": {
+      "type": "bool",
+      "name": "Straight Spam uses Spacebar",
+      "description": "When Controlled Spam is off, use Spacebar instead of mouse input.",
+      "default": false
+    },
+    "hold-to-activate": {
+      "type": "bool",
+      "name": "Hold activation key",
+      "description": "Run only while the activation key is held. Otherwise the key toggles spam.",
+      "default": false
+    },
+    "activation-key": {
+      "type": "keybind",
+      "name": "Activation key",
+      "description": "Default: F8.",
+      "category": "gameplay",
+      "default": "F8"
+    }
+  }
+}
