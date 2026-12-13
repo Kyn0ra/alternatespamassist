@@ -1,23 +1,26 @@
-# Spam Control
+# Controlled Spam
 
-A standalone Geometry Dash Geode mod. This project is independent of Predictive Buffer.
+A Windows Geometry Dash Geode mod that spaces **your own manual inputs** into a configurable rhythm. It does not auto-click and does not generate inputs.
 
-## Features
+## Settings
 
-- Straight Spam: repeat one selected input (mouse or Spacebar).
-- Controlled Spam: alternate mouse and Spacebar on successive clicks.
-- Requested CPS setting from 16 to 100.
-- F8 activation by default; toggle or hold-to-activate.
-- No CPS counter or HUD overlay.
+Open the mod's Geode settings:
 
-CPS is a requested cadence, not a guarantee of registered inputs. Game frame timing and input processing can affect the result.
+- **Enable Controlled Spam** — master toggle.
+- **Maximum CPS** — maximum rate of complete press cycles (default: 16.67).
+- **Press / release split** — divide each cycle between the held and released portions (default: 50/50).
+- **When you click too fast**:
+  - **Buffer** — queues real input edges and applies them in order.
+  - **Drop** — ignores early presses while allowing releases through to prevent stuck holds.
+
+If you click slower than the configured rate, the mod does not speed you up.
+
+## Compatibility
+
+- Windows
+- Geometry Dash 2.2091
+- Geode SDK 6.1.0
 
 ## Build
 
-Requires Geode SDK 6.1.0 and Geometry Dash 2.2091 (Windows).
-
-```sh
-geode build
-```
-
-Automated input may be disallowed by some challenge, leaderboard, or competition rules. Check the relevant rules before using it for records.
+The GitHub Actions workflow builds the Windows `.geode` package automatically on pushes to the `controlled-spam-manual` branch. You can also run it manually from the Actions tab.
