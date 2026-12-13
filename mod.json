@@ -1,44 +1,55 @@
 {
   "geode": "6.1.0",
-  "gd": { "win": "2.2091" },
-  "version": "v1.0.0",
+  "gd": {
+    "win": "2.2091"
+  },
+  "version": "v1.1.0",
   "id": "ai.spamcontrol",
-  "name": "Spam Control",
+  "name": "Controlled Spam",
   "developer": "OkPopoff",
-  "description": "Configurable straight and alternating input spam for Geometry Dash.",
+  "description": "Spaces your manual Geometry Dash inputs into a configurable rhythm. Does not auto-click.",
   "settings": {
-    "cps": {
-      "type": "int",
-      "name": "Clicks per second",
-      "description": "Requested input cadence; actual registered inputs depend on frame timing.",
-      "default": 16,
-      "min": 16,
-      "max": 100
-    },
-    "controlled-spam": {
+    "enabled": {
       "type": "bool",
-      "name": "Controlled Spam",
-      "description": "Alternate between mouse and Spacebar on successive clicks.",
-      "default": false
+      "name": "Enable Controlled Spam",
+      "description": "Only manually generated inputs are processed. The mod never generates clicks.",
+      "default": true
     },
-    "straight-keyboard": {
-      "type": "bool",
-      "name": "Straight Spam uses Spacebar",
-      "description": "When Controlled Spam is off, use Spacebar instead of mouse input.",
-      "default": false
+    "max-cps": {
+      "type": "float",
+      "name": "Maximum CPS",
+      "description": "Maximum rate of complete manual press cycles.",
+      "default": 16.67,
+      "min": 1.0,
+      "max": 60.0,
+      "control": {
+        "slider": true,
+        "slider-step": 0.01,
+        "input": true
+      }
     },
-    "hold-to-activate": {
-      "type": "bool",
-      "name": "Hold activation key",
-      "description": "Run only while the activation key is held. Otherwise the key toggles spam.",
-      "default": false
+    "hold-percent": {
+      "type": "float",
+      "name": "Press / release split (%)",
+      "description": "Divides each cycle between the held and released portions.",
+      "default": 50.0,
+      "min": 10.0,
+      "max": 90.0,
+      "control": {
+        "slider": true,
+        "slider-step": 1.0,
+        "input": true
+      }
     },
-    "activation-key": {
-      "type": "keybind",
-      "name": "Activation key",
-      "description": "Default: F8.",
-      "category": "gameplay",
-      "default": "F8"
+    "overflow-mode": {
+      "type": "string",
+      "name": "When you click too fast",
+      "description": "Buffer spaces your real inputs out. Drop ignores early presses.",
+      "default": "buffer",
+      "one-of": [
+        "buffer",
+        "drop"
+      ]
     }
   }
 }
