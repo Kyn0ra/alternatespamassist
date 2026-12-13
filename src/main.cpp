@@ -1,125 +1,196 @@
 #include <Geode/Geode.hpp>
+#include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
-#include <Geode/modify/CCKeyboardDispatcher.hpp>
+#include <Geode/modify/PlayerObject.hpp>
+
 #include <algorithm>
+#include <chrono>
+#include <deque>
+#include <string>
+#include <unordered_map>
 
 using namespace geode::prelude;
 
-namespace spam {
-    bool active = false;
-    double accumulator = 0.0;
-    bool outputDown = false;
-    bool currentKeyboard = false;
-    bool nextKeyboard = false;
+namespace {
 
-    int cps() {
-        return std::clamp(
-            static_cast<int>(Mod::get()->getSettingValue<int64_t>("cps")),
-            16, 100
-        );
+using Clock = std::chrono::steady_clock;
+using TimePoint = Clock::time_point;
+
+struct Config {
+    bool enabled = true;
+    double cps = 16.67;
+    double holdFraction = 0.5;
+    bool dropEarlyPresses = false;
+};
+
+struct QueuedInput {
+    PlayerButton button;
+    bool down;
+};
+
+struct PlayerInputState {
+    bool held = false;
+    TimePoint nextAllowed = TimePoint::min();
+    std::deque<QueuedInput> pending;
+};
+
+std::unordered_map<PlayerObject*, PlayerInputState> g_playerStates;
+bool g_replayingQueuedInput = false;
+
+Config readConfig() {
+    Config cfg;
+    auto mod = Mod::get();
+    cfg.enabled = mod->getSettingValue<bool>("enabled");
+    cfg.cps = std::clamp(mod->getSettingValue<double>("max-cps"), 1.0, 60.0);
+    cfg.holdFraction = std::clamp(
+        mod->getSettingValue<double>("hold-percent") / 100.0,
+        0.10,
+        0.90
+    );
+    cfg.dropEarlyPresses = mod->getSettingValue<std::string>("overflow-mode") == "drop";
+    return cfg;
+}
+
+Clock::duration edgeInterval(bool previousEdgeWasPress, Config const& cfg) {
+    const double cycle = 1.0 / cfg.cps;
+    const double seconds = previousEdgeWasPress
+        ? cycle * cfg.holdFraction
+        : cycle * (1.0 - cfg.holdFraction);
+    return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(seconds));
+}
+
+bool shouldPassInput(PlayerObject* player, PlayerButton button, bool down) {
+    if (g_replayingQueuedInput) {
+        return true;
     }
 
-    bool controlled() {
-        return Mod::get()->getSettingValue<bool>("controlled-spam");
+    const auto cfg = readConfig();
+    auto& state = g_playerStates[player];
+    const auto now = Clock::now();
+
+    if (!cfg.enabled) {
+        state.pending.clear();
+        state.held = down;
+        state.nextAllowed = now;
+        return true;
     }
 
-    bool straightKeyboard() {
-        return Mod::get()->getSettingValue<bool>("straight-keyboard");
+    // Work out the state after all already-buffered inputs. Repeated presses
+    // and releases do not create duplicate edges in the queue.
+    const bool predictedHeld = state.pending.empty()
+        ? state.held
+        : state.pending.back().down;
+    if (predictedHeld == down) {
+        return false;
     }
 
-    void resetClock() {
-        accumulator = 0.0;
+    // If no input is waiting and the gate is open, pass the user's input now.
+    if (state.pending.empty() && now >= state.nextAllowed) {
+        state.held = down;
+        state.nextAllowed = now + edgeInterval(down, cfg);
+        return true;
+    }
+
+    // Drop mode discards only early presses. Releases are always allowed
+    // through so a held input cannot become stuck.
+    if (cfg.dropEarlyPresses && state.pending.empty()) {
+        if (down) {
+            return false;
+        }
+        state.held = false;
+        state.nextAllowed = now + edgeInterval(false, cfg);
+        return true;
+    }
+
+    // Buffer mode stores the real edge. It will be replayed once the interval
+    // opens; the mod never invents a press or release by itself.
+    state.pending.push_back({button, down});
+    return false;
+}
+
+void processQueuedInputs() {
+    const auto cfg = readConfig();
+    if (!cfg.enabled) {
+        for (auto& [player, state] : g_playerStates) {
+            state.pending.clear();
+        }
+        return;
+    }
+
+    const auto now = Clock::now();
+    for (auto& [player, state] : g_playerStates) {
+        if (!player || state.pending.empty() || now < state.nextAllowed) {
+            continue;
+        }
+
+        // Apply at most one queued edge per game update. This prevents a frame
+        // hitch from dumping several queued clicks into one frame.
+        const auto next = state.pending.front();
+        state.pending.pop_front();
+        state.held = next.down;
+        state.nextAllowed = now + edgeInterval(next.down, cfg);
+
+        g_replayingQueuedInput = true;
+        if (next.down) {
+            player->pushButton(next.button);
+        } else {
+            player->releaseButton(next.button);
+        }
+        g_replayingQueuedInput = false;
     }
 }
 
-class $modify(SpamControlPlayLayer, PlayLayer) {
-    void sendSpamInput(bool down, bool keyboard) {
-        if (keyboard) {
-            CCKeyboardDispatcher::get()->dispatchKeyboardMSG(
-                KEY_Space, down, false, 0.0
-            );
-        } else {
-            this->handleButton(down, 1, true);
+void clearInputState() {
+    g_playerStates.clear();
+}
+
+} // namespace
+
+class $modify(ControlledSpamPlayer, PlayerObject) {
+    bool pushButton(PlayerButton button) {
+        if (!shouldPassInput(this, button, true)) {
+            return false;
         }
+        return PlayerObject::pushButton(button);
     }
 
-    void stopSpam() {
-        spam::active = false;
-        spam::resetClock();
-        if (spam::outputDown) {
-            this->sendSpamInput(false, spam::currentKeyboard);
-            spam::outputDown = false;
+    bool releaseButton(PlayerButton button) {
+        if (!shouldPassInput(this, button, false)) {
+            return false;
         }
-    }
-
-    void update(float dt) {
-        PlayLayer::update(dt);
-
-        if (!spam::active || !m_player1) {
-            if (spam::outputDown) {
-                this->sendSpamInput(false, spam::currentKeyboard);
-                spam::outputDown = false;
-            }
-            spam::resetClock();
-            return;
-        }
-
-        const double halfInterval = 0.5 / static_cast<double>(spam::cps());
-        spam::accumulator += std::max(0.0, static_cast<double>(dt));
-
-        int transitions = 0;
-        while (spam::accumulator >= halfInterval && transitions < 8) {
-            spam::accumulator -= halfInterval;
-
-            if (!spam::outputDown) {
-                if (spam::controlled()) {
-                    spam::currentKeyboard = spam::nextKeyboard;
-                    spam::nextKeyboard = !spam::nextKeyboard;
-                } else {
-                    spam::currentKeyboard = spam::straightKeyboard();
-                }
-                this->sendSpamInput(true, spam::currentKeyboard);
-                spam::outputDown = true;
-            } else {
-                this->sendSpamInput(false, spam::currentKeyboard);
-                spam::outputDown = false;
-            }
-            ++transitions;
-        }
-
-        if (transitions == 8 && spam::accumulator >= halfInterval) {
-            spam::resetClock();
-        }
-    }
-
-    void resetLevel() {
-        this->stopSpam();
-        PlayLayer::resetLevel();
-    }
-
-    void destroyPlayer(PlayerObject* player, GameObject* object) {
-        if (player == m_player1) this->stopSpam();
-        PlayLayer::destroyPlayer(player, object);
-    }
-
-    void onExit() {
-        this->stopSpam();
-        PlayLayer::onExit();
+        return PlayerObject::releaseButton(button);
     }
 };
 
-$on_game(Loaded) {
-    listenForKeybindSettingPresses(
-        "activation-key",
-        [](Keybind const&, bool down, bool repeat, double) {
-            if (Mod::get()->getSettingValue<bool>("hold-to-activate")) {
-                spam::active = down;
-                if (!down) spam::resetClock();
-            } else if (down && !repeat) {
-                spam::active = !spam::active;
-                if (!spam::active) spam::resetClock();
-            }
-        }
-    );
-    log::info("Spam Control loaded.");
+class $modify(ControlledSpamBaseLayer, GJBaseGameLayer) {
+    void update(float dt) {
+        processQueuedInputs();
+        GJBaseGameLayer::update(dt);
+    }
+};
+
+class $modify(ControlledSpamPlayLayer, PlayLayer) {
+    bool init(GJGameLevel* level, bool dontCreateObjects) {
+        clearInputState();
+        return PlayLayer::init(level, dontCreateObjects);
+    }
+
+    void resetLevel() {
+        clearInputState();
+        PlayLayer::resetLevel();
+    }
+
+    void resetLevelFromStart() {
+        clearInputState();
+        PlayLayer::resetLevelFromStart();
+    }
+
+    void onQuit() {
+        clearInputState();
+        PlayLayer::onQuit();
+    }
+};
+
+$on_mod(Loaded) {
+    log::info("Controlled Spam loaded: manual inputs only; no auto-clicking.");
 }
